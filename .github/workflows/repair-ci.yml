@@ -1,0 +1,55 @@
+name: Repair CI
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: repair-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: Linux frontend and Rust regression tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22.22.0"
+
+      - name: Build frontend from the lockfile
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+
+      - name: Install Tauri Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+
+      - name: Set up Rust
+        run: rustup toolchain install 1.95.0 --profile minimal --component rustfmt --component clippy
+
+      - name: Run locked backend tests
+        working-directory: src-tauri
+        run: cargo +1.95.0 test --locked --all-targets
+
+      - name: Check Rust formatting
+        working-directory: src-tauri
+        run: cargo +1.95.0 fmt --all -- --check
+
+      - name: Check Rust lints
+        working-directory: src-tauri
+        run: cargo +1.95.0 clippy --locked --all-targets -- -D warnings
